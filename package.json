@@ -1,0 +1,25 @@
+{
+  "name": "shou-ba-yi",
+  "version": "1.0.0",
+  "description": "Online multiplayer Shou Ba Yi card game",
+  "main": "server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "simulate": "node scripts/simulate.js",
+    "ws-sim": "node scripts/ws-sim.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
