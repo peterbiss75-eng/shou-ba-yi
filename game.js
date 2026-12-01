@@ -48,7 +48,7 @@ class Game {
     else leader = this.hands.findIndex(h => h.some(c => c.rank === '5' && c.suit === 'H'));
     const total = this.hands.reduce((s, h) => s + h.length, 0);
     this.addLog(`Hand ${this.handNo}: ${this.name(this.dealer)} deals ${total} cards (${E.decksFor(n, this.settings)} decks).`);
-    this.addLog(this.settings.firstLead === 'dealerLeft' ? `${this.name(leader)} (dealer's left) leads.` : `${this.name(leader)} has the 5♥ and leads.`);
+    this.addLog(this.settings.firstLead === 'dealerLeft' ? `${this.name(leader)} (left of dealer) leads.` : `${this.name(leader)} has the 5♥ and leads.`);
     this.newLead(leader);
   }
 
@@ -144,12 +144,12 @@ class Game {
 
   endHand(winner) {
     const r = E.scoreHand(this.hands, this.playedAny, this.declared, winner);
-    r.deltas.forEach((d, i) => { this.scores[i] += d; });
-    this.history.push(r.deltas);
+    if (this.settings.noScore) { r.deltas = r.deltas.map(() => 0); r.detail = r.detail.map(d => d && Object.assign({}, d, { pts: 0, note: '' })); }
+    else { r.deltas.forEach((d, i) => { this.scores[i] += d; }); this.history.push(r.deltas); }
     this.lastResult = { winner, deltas: r.deltas, detail: r.detail, hands: this.hands.map(h => h.slice()) };
     this.phase = 'handOver';
     this.turn = -1;
-    this.addLog(`${this.name(winner)} goes out and wins ${r.deltas[winner]} point${r.deltas[winner] === 1 ? '' : 's'}!`);
+    this.addLog(this.settings.noScore ? `${this.name(winner)} goes out and wins the hand!` : `${this.name(winner)} goes out and wins ${r.deltas[winner]} point${r.deltas[winner] === 1 ? '' : 's'}!`);
   }
 
   // State visible to one seat (hands hidden except your own; all hands revealed at hand end).

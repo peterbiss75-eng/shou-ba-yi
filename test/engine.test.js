@@ -16,13 +16,16 @@ const follow = (cards, o = {}) => Object.assign({ isLead: false, topCombo: E.cla
 
 test('deck composition by player count', () => {
   const count = (n, s) => E.buildDeck(n, s);
-  for (const [n, size] of [[3, 54], [4, 67], [5, 80], [6, 80]]) {
+  for (const [n, size] of [[3, 54], [4, 67], [5, 80], [6, 93]]) {
     const d = count(n); assert.strictEqual(d.length, size, `${n} players`);
     assert.strictEqual(d.filter(c => c.rank === '5' && c.suit === 'H').length, 1);
     assert.strictEqual(d.filter(c => c.rank === 'RJ').length, 1);
     assert.strictEqual(d.filter(c => c.rank === 'BJ').length, 1);
     assert.strictEqual(new Set(d.map(c => c.id)).size, d.length, 'unique ids');
   }
+  assert.strictEqual(E.decksFor(6), 1.75);
+  assert.strictEqual(count(6).filter(c => c.rank === '2').length, 7);
+  assert.deepStrictEqual(['H', 'S', 'C', 'D'].map(s => count(6).filter(c => c.suit === s).length), [13, 26, 26, 26]);
   const d6 = count(6, { sixPlayerDecks: 2 });
   assert.strictEqual(d6.length, 105); // 104 - extra 5H + 2 jokers
   assert.strictEqual(d6.filter(c => c.rank === '2').length, 8);
@@ -143,7 +146,7 @@ test('scoring: points, doubling, declared exempt, zero sum', () => {
 });
 
 test('game: 5H leads, lead passes left when holding only 2s/jokers', () => {
-  const g = new Game(); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
+  const g = new Game({ settings: { firstLead: 'fiveHearts' } }); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
   g.scores = [0, 0, 0]; g.dealer = 2;
   g.startHand([H('5H 3S 4S'), H('2S 2H RJ'), H('6S 7S 8S')]);
   assert.strictEqual(g.turn, 0, '5H holder leads');
@@ -160,7 +163,7 @@ test('game: 5H leads, lead passes left when holding only 2s/jokers', () => {
 });
 
 test('game: passing locks out until the next lead; auto-declare; scoring end-to-end', () => {
-  const g = new Game(); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
+  const g = new Game({ settings: { firstLead: 'fiveHearts' } }); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
   g.scores = [0, 0, 0]; g.dealer = 2;
   g.startHand([H('5H 9S'), H('6S 7S 8S'), H('3C 4C KS RJ')]);
   assert.ok(g.play(0, [g.hands[0][0].id], []).ok); // 5H, A now has 1 card -> auto declare
@@ -178,7 +181,7 @@ test('game: passing locks out until the next lead; auto-declare; scoring end-to-
 });
 
 test('game: winner scoring with doubling for no-play', () => {
-  const g = new Game(); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
+  const g = new Game({ settings: { firstLead: 'fiveHearts' } }); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
   g.scores = [0, 0, 0]; g.dealer = 2;
   g.startHand([H('5H 9S'), H('3S 4S BJ'), H('6C 7C')]);
   g.play(0, [g.hands[0][0].id], []); // 5H -> declared
@@ -198,4 +201,34 @@ test('legal move generator always offers a lead', () => {
     if (!E.onlyHigh(hand)) assert.ok(plays.length > 0, JSON.stringify(hand.map(E.cardName)));
     for (const p of plays) assert.ok(E.validatePlay(hand, p.play, p.burns, ctx).ok);
   }
+});
+
+test('joker names: Big Joker and Small Joker', () => {
+  assert.strictEqual(E.cardName({ rank: 'RJ', suit: 'J' }), 'Big Joker');
+  assert.strictEqual(E.cardName({ rank: 'BJ', suit: 'J' }), 'Small Joker');
+  assert.ok(E.VALUE.RJ > E.VALUE.BJ && E.VALUE.BJ > E.VALUE['2']);
+  assert.strictEqual(E.points({ rank: 'RJ' }), 10); assert.strictEqual(E.points({ rank: 'BJ' }), 5);
+});
+
+test('default first lead is left of dealer; 5H option still works', () => {
+  assert.strictEqual(E.DEFAULT_SETTINGS.firstLead, 'dealerLeft');
+  const mk = settings => { const g = new Game({ settings }); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n })); g.scores = [0, 0, 0]; g.dealer = 0; return g; };
+  let g = mk(); g.startHand([H('3S 4S'), H('6S 7S'), H('5H 9S')]);
+  assert.strictEqual(g.dealer, 1); assert.strictEqual(g.turn, 2, 'left of dealer leads');
+  g = mk(); g.dealer = 1; g.startHand([H('5H 4S'), H('6S 7S'), H('3C 9S')]);
+  assert.strictEqual(g.turn, 0, 'dealer 2 -> left is seat 0');
+  g = mk({ firstLead: 'fiveHearts' }); g.startHand([H('3S 4S'), H('5H 7S'), H('6C 9S')]);
+  assert.strictEqual(g.turn, 1, '5H holder leads');
+});
+
+test('no-score option: no points tracked', () => {
+  const g = new Game({ settings: { noScore: true, firstLead: 'fiveHearts' } }); ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
+  g.scores = [0, 0, 0]; g.dealer = 2;
+  g.startHand([H('5H 9S'), H('3S 4S BJ'), H('6C 7C')]);
+  g.play(0, [g.hands[0][0].id], []); g.pass(1); g.pass(2);
+  assert.ok(g.play(0, [g.hands[0][0].id], []).handOver);
+  assert.deepStrictEqual(g.scores, [0, 0, 0]); assert.deepStrictEqual(g.history, []);
+  assert.deepStrictEqual(g.lastResult.deltas, [0, 0, 0]);
+  assert.strictEqual(g.lastResult.winner, 0); assert.strictEqual(g.lastResult.hands[1].length, 3, 'leftover cards still shown');
+  assert.ok(/wins the hand!/.test(g.log.at(-1).msg));
 });

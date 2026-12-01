@@ -137,7 +137,8 @@ wss.on('connection', ws => {
         if (!isHost) return err('Only the host can change settings.');
         if (g.phase === 'playing') return err('Settings can be changed between hands.');
         for (const k of Object.keys(g.settings)) if (m.settings && k in m.settings) g.settings[k] = m.settings[k];
-        g.settings.sixPlayerDecks = g.settings.sixPlayerDecks == 2 ? 2 : 1.5;
+        g.settings.sixPlayerDecks = g.settings.sixPlayerDecks == 2 ? 2 : 1.75;
+        g.settings.noScore = !!g.settings.noScore;
         break;
       case 'addBot':
         if (!isHost || g.phase !== 'lobby') return err('Only the host can add bots in the lobby.');

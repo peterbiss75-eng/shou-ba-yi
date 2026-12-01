@@ -43,9 +43,10 @@ npm run ws-sim -- ws://localhost:8080 4   # 4 scripted WebSocket clients play 4 
 ## Host settings (table rules)
 | Setting | Default |
 |---|---|
-| Who leads the first trick | 5♥ holder (house rule option: dealer's left) |
+| Who leads the first trick | Left of dealer (option: 5♥ holder) |
 | First lead must include the 5♥ | off |
-| Decks for 6 players | 1½ (option: 2) |
+| Decks for 6 players | 1¾: one extra suit per player above 3 (option: 2) |
+| No score (casual play) | off |
 | Auto-declare Shou Ba Yi at one card | on (off = you must tap the button before playing your last card) |
 | Runs containing a low 2 can be led | on |
 | 2s and jokers can be burned | on |

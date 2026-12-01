@@ -13,8 +13,9 @@
   const SEQ_POS = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, J: 11, Q: 12, K: 13 };
 
   const DEFAULT_SETTINGS = {
-    sixPlayerDecks: 1.5,          // 1.5 or 2 decks for 6 players
-    firstLead: 'fiveHearts',      // 'fiveHearts' (official) | 'dealerLeft' (house rule)
+    sixPlayerDecks: 1.75,         // 1.75 (one extra suit per player above 3) or 2 decks for 6 players
+    firstLead: 'dealerLeft',      // 'dealerLeft' (family default) | 'fiveHearts' (written rules)
+    noScore: false,               // casual play: no points tracked or shown
     mustLeadFiveHearts: false,    // first lead of a hand must include the 5 of hearts
     autoDeclare: true,            // auto-call Shou Ba Yi when a player reaches 1 card
     leadRunsWithTwo: true,        // a run/pair-run that contains a low 2 may be led
@@ -23,8 +24,8 @@
   };
 
   function cardName(c) {
-    if (c.rank === 'RJ') return 'Red Joker';
-    if (c.rank === 'BJ') return 'Black Joker';
+    if (c.rank === 'RJ') return 'Big Joker';
+    if (c.rank === 'BJ') return 'Small Joker';
     return c.rank + SUIT_SYMBOL[c.suit];
   }
   function points(c) { return c.rank === 'RJ' ? 10 : c.rank === 'BJ' ? 5 : 1; }
@@ -36,11 +37,10 @@
 
   function decksFor(n, settings) {
     settings = Object.assign({}, DEFAULT_SETTINGS, settings || {});
+    // One full suit (a quarter deck) added for every player above 3.
     if (n <= 3) return 1;
-    if (n === 4) return 1.25;
-    if (n === 5) return 1.5;
-    if (n === 6) return settings.sixPlayerDecks === 2 ? 2 : 1.5;
-    return Math.min(3, 1.5 + 0.25 * (n - 6) * 2); // not used (UI caps at 6)
+    if (n === 6 && settings.sixPlayerDecks == 2) return 2;
+    return 1 + 0.25 * (n - 3);
   }
 
   // Build the deck: N quarter-decks (each one full 13-card suit), exactly 2 jokers, exactly one 5 of hearts.

@@ -41,7 +41,7 @@
   function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…'); }
 
   function cardHTML(c, cls = '') {
-    if (c.rank === 'RJ' || c.rank === 'BJ') return `<div class="c joker ${c.rank === 'RJ' ? 'red' : ''} ${cls}" data-id="${c.id}"><span class="s">★</span>${c.rank === 'RJ' ? 'RED' : 'BLACK'}<br>JOKER</div>`;
+    if (c.rank === 'RJ' || c.rank === 'BJ') return `<div class="c joker ${c.rank === 'RJ' ? 'red' : ''} ${cls}" data-id="${c.id}"><span class="s">★</span>${c.rank === 'RJ' ? 'BIG' : 'SMALL'}<br>JOKER</div>`;
     const sym = { H: '♥', S: '♠', C: '♣', D: '♦' }[c.suit];
     return `<div class="c ${c.suit === 'H' || c.suit === 'D' ? 'red' : ''} ${cls}" data-id="${c.id}">${c.rank}<span class="s">${sym}</span></div>`;
   }
@@ -72,11 +72,12 @@
   function settingsHTML(editable) {
     const s = S.settings; const d = editable ? '' : 'disabled';
     return `<div class="setting"><label>Who leads the first trick</label><select data-k="firstLead" ${d}>
-        <option value="fiveHearts" ${s.firstLead === 'fiveHearts' ? 'selected' : ''}>Holder of the 5♥</option>
-        <option value="dealerLeft" ${s.firstLead === 'dealerLeft' ? 'selected' : ''}>Dealer's left (house rule)</option></select></div>
+        <option value="dealerLeft" ${s.firstLead === 'dealerLeft' ? 'selected' : ''}>Left of dealer</option>
+        <option value="fiveHearts" ${s.firstLead === 'fiveHearts' ? 'selected' : ''}>Holder of the 5♥</option></select></div>
       <div class="setting"><label>First lead must include the 5♥</label><input type="checkbox" data-k="mustLeadFiveHearts" ${s.mustLeadFiveHearts ? 'checked' : ''} ${d}></div>
       <div class="setting"><label>Decks for 6 players</label><select data-k="sixPlayerDecks" ${d}>
-        <option value="1.5" ${s.sixPlayerDecks != 2 ? 'selected' : ''}>1½ decks (80 cards)</option><option value="2" ${s.sixPlayerDecks == 2 ? 'selected' : ''}>2 decks (105 cards)</option></select></div>
+        <option value="1.75" ${s.sixPlayerDecks != 2 ? 'selected' : ''}>1¾ decks (93 cards)</option><option value="2" ${s.sixPlayerDecks == 2 ? 'selected' : ''}>2 decks (105 cards)</option></select></div>
+      <div class="setting"><label>No score (casual play, no points)</label><input type="checkbox" data-k="noScore" ${s.noScore ? 'checked' : ''} ${d}></div>
       <div class="setting"><label>Auto-declare Shou Ba Yi at one card</label><input type="checkbox" data-k="autoDeclare" ${s.autoDeclare ? 'checked' : ''} ${d}></div>
       <div class="setting"><label>Runs with a low 2 can be led</label><input type="checkbox" data-k="leadRunsWithTwo" ${s.leadRunsWithTwo ? 'checked' : ''} ${d}></div>
       <div class="setting"><label>2s and jokers can be burned</label><input type="checkbox" data-k="burnJokersAndTwos" ${s.burnJokersAndTwos ? 'checked' : ''} ${d}></div>
@@ -141,7 +142,7 @@
     const turnName = S.turn >= 0 ? S.players[S.turn].name : '';
     const seats = S.players.map((p, i) => `<div class="seat ${i === S.turn ? 'turn' : ''} ${i === me ? 'me' : ''}">
         <div class="nm">${esc(p.name)}${i === me ? ' (you)' : ''}${p.isBot ? ' 🤖' : ''}</div>
-        <div class="meta"><span>🂠 ${S.counts[i]}</span><span class="score ${scoreCls(S.scores[i])}">${fmt(S.scores[i])}</span>
+        <div class="meta"><span>🂠 ${S.counts[i]}</span>${S.settings.noScore ? '' : `<span class="score ${scoreCls(S.scores[i])}">${fmt(S.scores[i])}</span>`}
           ${S.declared[i] ? '<span class="badge sby">SHOU BA YI</span>' : ''}
           ${S.passed[i] && S.phase === 'playing' ? '<span class="badge pass">boo yong</span>' : ''}
           ${i === S.dealer ? '<span class="badge deal">D</span>' : ''}
@@ -168,7 +169,7 @@
     const handCls = c => burnMode ? (burnMode.play.includes(c.id) ? 'locked' : burnSel.has(c.id) ? 'bsel' : '') : (sel.has(c.id) ? 'sel' : '');
     $app.innerHTML = `<div class="wrap">
       <div class="topbar"><span>Room <b style="color:var(--gold)">${code}</b> · Hand ${S.handNo} · ${S.decks} decks</span>
-        <span><button class="small ghost" id="sc">Scores</button> ${isHost ? '<button class="small ghost" id="menu">Host</button>' : ''}</span></div>
+        <span>${S.settings.noScore ? '' : '<button class="small ghost" id="sc">Scores</button>'} ${isHost ? '<button class="small ghost" id="menu">Host</button>' : ''}</span></div>
       <div class="seats">${seats}</div>
       <div class="table"><div class="status ${myTurn ? 'mine' : ''}">${status}</div>${plays}</div>
       ${me >= 0 ? `<div class="hand" id="hand">${S.hand.map(c => cardHTML(c, handCls(c))).join('')}</div>
@@ -176,7 +177,7 @@
       <div class="actions">${actions}</div>` : '<div class="status">Watching</div>'}
       <details class="card-panel"><summary>Game log</summary><div class="log">${S.log.slice().reverse().map(l => `<div>${esc(l.msg)}</div>`).join('')}</div></details>
       ${rulesHTML()}</div>
-      ${showScores ? scoresOverlay() : ''}${S.phase === 'handOver' ? handOverOverlay() : ''}`;
+      ${showScores && !S.settings.noScore ? scoresOverlay() : ''}${S.phase === 'handOver' ? handOverOverlay() : ''}`;
     bindGame();
   }
 
@@ -193,14 +194,15 @@
   function handOverOverlay() {
     const r = S.lastResult; const P = S.players;
     const rows = P.map((p, i) => {
-      if (i === r.winner) return `<li><span>🏆 <b>${esc(p.name)}</b> went out</span><b class="pos">${fmt(r.deltas[i])}</b></li>`;
+      const ns = S.settings.noScore;
+      if (i === r.winner) return `<li><span>🏆 <b>${esc(p.name)}</b> went out</span>${ns ? '' : `<b class="pos">${fmt(r.deltas[i])}</b>`}</li>`;
       const d = r.detail[i];
-      return `<li style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(p.name)} <span class="muted">${esc(d.note)}</span></span><b class="${scoreCls(r.deltas[i])}">${fmt(r.deltas[i])}</b></div>
+      return `<li style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(p.name)} <span class="muted">${ns ? '' : esc(d.note)}</span></span>${ns ? '' : `<b class="${scoreCls(r.deltas[i])}">${fmt(r.deltas[i])}</b>`}</div>
         <div class="cards" style="margin-top:4px">${r.hands[i].map(c => cardHTML(c)).join('')}</div></li>`;
     }).join('');
     return `<div class="overlay"><div class="card-panel"><h2>Hand ${S.handNo} over</h2><ul class="plist">${rows}</ul>
-      <h2>Running totals</h2>${scoreTable()}
-      <div class="row" style="margin-top:12px">${S.you >= 0 ? '<button class="primary" id="next">Deal next hand</button>' : ''}${isHost ? '<button class="ghost" id="newgame">New game (reset scores)</button>' : ''}</div></div></div>`;
+      ${S.settings.noScore ? '' : `<h2>Running totals</h2>${scoreTable()}`}
+      <div class="row" style="margin-top:12px">${S.you >= 0 ? '<button class="primary" id="next">Deal next hand</button>' : ''}${isHost ? `<button class="ghost" id="newgame">${S.settings.noScore ? 'New game' : 'New game (reset scores)'}</button>` : ''}</div></div></div>`;
   }
 
   function bindGame() {
@@ -245,13 +247,13 @@
 
   function rulesHTML() {
     return `<details class="card-panel rules"><summary>Quick rules</summary>
-      <p><b>Goal:</b> get rid of all your cards first. Ranks: Red Joker › Black Joker › 2 › A › K … › 3. Suits don't matter.</p>
+      <p><b>Goal:</b> get rid of all your cards first. Ranks: Big Joker › Small Joker › 2 › A › K … › 3. Suits don't matter.</p>
       <p><b>Plays:</b> single, pair, three of a kind (+1 burn card), four of a kind (+2 burns when leading), runs of 5+ singles, runs of 3+ pairs, runs of 2+ triples (+1 burn per triple). Follow with the same shape, but higher. Runs must be the same length and end higher. 2s only go low in a run (2-3-4-5-6); aces go high or low.</p>
       <p><b>Bombs:</b> four of a kind beats anything except a higher four of a kind (no burns when bombing).</p>
       <p><b>Leads:</b> no leading 2s or jokers unless the player on your left has declared Shou Ba Yi. If you only hold 2s/jokers, the lead passes left.</p>
       <p><b>Boo yong:</b> pass, and you're out until the next lead. Highest play takes the lead.</p>
       <p><b>Shou Ba Yi:</b> declared at one card. You can only go out from one card. Declared players lose nothing.</p>
-      <p><b>Scoring:</b> 1 point per card left (Red Joker 10, Black Joker 5), doubled if you never played. The winner collects it all.</p></details>`;
+      <p><b>Scoring:</b> 1 point per card left (Big Joker 10, Small Joker 5), doubled if you never played. The winner collects it all.</p></details>`;
   }
 
   function render() {

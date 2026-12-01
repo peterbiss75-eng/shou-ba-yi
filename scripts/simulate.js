@@ -32,7 +32,7 @@ if (require.main === module) {
   const g = runGame(4, 10, {}, true);
   console.log('\nSample log (last hand):'); g.log.slice(-15).forEach(l => console.log('  ' + l.msg));
   let games = 0;
-  for (const n of [3, 4, 5, 6]) for (const s of [{}, { firstLead: 'dealerLeft' }, { sixPlayerDecks: 2, autoDeclare: false, mustLeadFiveHearts: true }]) { for (let k = 0; k < 25; k++) runGame(n, 6, s); games++; }
+  for (const n of [3, 4, 5, 6]) for (const s of [{}, { firstLead: 'fiveHearts', sixPlayerDecks: 2, autoDeclare: false, mustLeadFiveHearts: true }, { noScore: true }]) { for (let k = 0; k < 25; k++) runGame(n, 6, s); games++; }
   console.log(`\nStress: ${games * 25} games x 6 hands across 3-6 players and settings: OK`);
 }
 module.exports = { runGame };
