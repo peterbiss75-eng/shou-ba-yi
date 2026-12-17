@@ -145,7 +145,7 @@
         <div class="nm">${esc(p.name)}${i === me ? ' (you)' : ''}${p.isBot ? ' 🤖' : ''}</div>
         <div class="meta"><span>🂠 ${S.counts[i]}</span>${S.settings.noScore ? '' : `<span class="score ${scoreCls(S.scores[i])}">${fmt(S.scores[i])}</span>`}
           ${S.declared[i] ? '<span class="badge sby">SHOU BA YI</span>' : ''}
-          ${S.passed[i] && S.phase === 'playing' ? '<span class="badge pass">boo yong</span>' : ''}
+          ${S.passed[i] && S.phase === 'playing' ? (S.autoPassed && S.autoPassed[i] ? '<span class="badge auto">auto-passed</span>' : '<span class="badge pass">boo yong</span>') : ''}
           ${i === S.dealer ? '<span class="badge deal">D</span>' : ''}
           ${!p.isBot && !p.connected ? '<span class="badge off">offline</span>' : ''}
           ${isHost && !p.isBot && i !== me && !p.connected ? `<button class="small ghost" data-ap="${i}">autopilot</button>` : ''}</div></div>`).join('');
@@ -157,6 +157,7 @@
     const h = currentHint();
     const canDeclare = S.phase === 'playing' && S.hand.length === 1 && !S.declared[me];
     let actions;
+    const rd = S.redo;
     if (S.phase !== 'playing' || me < 0) actions = '';
     else if (burnMode) {
       const optional = burnMode.opts.includes(0);
@@ -164,8 +165,22 @@
     } else {
       actions = `${canDeclare ? '<button class="danger" id="declare">Shou Ba Yi!</button>' : ''}
         <button class="ghost" id="clear" ${sel.size ? '' : 'disabled'}>Clear</button>
-        <button id="pass" ${myTurn && S.ctx && !S.ctx.isLead ? '' : 'disabled'}>Pass</button>
-        <button class="primary" id="play" ${myTurn && h.ok ? '' : 'disabled'}>Play</button>`;
+        <button id="pass" ${myTurn && S.ctx && !S.ctx.isLead && !(rd && rd.pending) ? '' : 'disabled'}>Pass</button>
+        <button class="primary" id="play" ${myTurn && h.ok && !(rd && rd.pending) ? '' : 'disabled'}>Play</button>
+        <label class="aptoggle" title="Automatically pass when you have no legal play"><input type="checkbox" id="apToggle" ${S.autoPass !== false ? 'checked' : ''}> Auto-pass</label>`;
+    }
+    let redoBox = '';
+    if (rd && S.phase === 'playing' && me >= 0) {
+      if (rd.pending) {
+        const approved = Object.values(rd.votes || {}).filter(Boolean).length;
+        const need = S.players.length - 1;
+        if (rd.seat === me) redoBox = `<div class="redo"><div>Waiting for other players to approve your redo... (${approved}/${need})</div></div>`;
+        else if (rd.canVote) redoBox = `<div class="redo"><div><b>${esc(S.players[rd.seat].name)} requests a redo of their pass.</b></div>
+            <div class="row" style="margin-top:8px"><button class="primary" id="redoYes">Approve</button><button class="danger" id="redoNo">Deny</button></div></div>`;
+        else redoBox = `<div class="redo"><div>${esc(S.players[rd.seat].name)} requests a redo of their pass.</div><div class="muted">Waiting on the other players' votes… (${approved}/${need})</div></div>`;
+      } else if (rd.canRequest) {
+        redoBox = `<div class="redo"><span>You passed (boo yong).</span><button class="ghost" id="redoReq">Misclick — request redo</button></div>`;
+      }
     }
     const handCls = c => burnMode ? (burnMode.play.includes(c.id) ? 'locked' : burnSel.has(c.id) ? 'bsel' : '') : (sel.has(c.id) ? 'sel' : '');
     $app.innerHTML = `<div class="wrap">
@@ -174,7 +189,8 @@
       <div class="seats">${seats}</div>
       <div class="table"><div class="status ${myTurn ? 'mine' : ''}">${status}</div>${plays}</div>
       ${me >= 0 ? `<div class="hand" id="hand">${S.hand.map(c => cardHTML(c, handCls(c))).join('')}</div>
-      <div class="hint ${h.warn ? 'warn' : ''}">${esc(h.text)}</div>
+      <div class="hint ${h.warn ? 'warn' : ''}">${rd && rd.pending ? 'Waiting on redo vote.' : esc(h.text)}</div>
+      ${redoBox}
       <div class="actions">${actions}</div>` : '<div class="status">Watching</div>'}
       <details class="card-panel"><summary>Game log</summary><div class="log">${S.log.slice().reverse().map(l => `<div>${esc(l.msg)}</div>`).join('')}</div></details>
       ${rulesHTML()}</div>
@@ -229,6 +245,10 @@
     on('clear', () => { sel.clear(); render(); });
     on('pass', () => { sel.clear(); send({ t: 'pass' }); });
     on('declare', () => send({ t: 'declare' }));
+    on('redoReq', () => send({ t: 'redoRequest' }));
+    const ap = document.getElementById('apToggle'); if (ap) ap.onchange = () => send({ t: 'autoPass', on: ap.checked });
+    on('redoYes', () => send({ t: 'redoVote', approve: true }));
+    on('redoNo', () => send({ t: 'redoVote', approve: false }));
     on('play', () => {
       const h = currentHint();
       if (h.needBurns) { burnMode = { opts: h.needBurns, play: [...sel] }; burnSel.clear(); return render(); }

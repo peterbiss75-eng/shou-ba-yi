@@ -75,12 +75,14 @@ function scheduleBots(room) {
   const g = room.game;
   clearTimeout(room.botTimer);
   if (g.phase !== 'playing') return;
+  if (g.redoPending()) return; // paused while a redo vote is pending
   const p = g.players[g.turn];
   if (!p || !(p.isBot || p.autopilot)) return;
   room.botTimer = setTimeout(() => {
     try {
       const seat = g.turn; const m = Bot.chooseMove(g, seat);
       if (m) { const r = Bot.applyMove(g, seat, m); if (!r.ok) console.error('bot move rejected', r.error); }
+      g.runAutoPass();
     } catch (e) { console.error(e); }
     broadcast(room);
   }, process.env.BOT_DELAY ? +process.env.BOT_DELAY : 1100);
@@ -160,6 +162,7 @@ wss.on('connection', ws => {
         try { g.startGame(); } catch (e) { return err(e.message); }
         break;
       case 'next':
+        if (g.redoPending()) return err('Waiting on redo vote.');
         if (g.phase !== 'handOver') return err('The hand is not over.');
         if (seat < 0) return err('Spectators cannot deal.');
         g.startHand(); break;
@@ -170,16 +173,20 @@ wss.on('connection', ws => {
       case 'play': r = g.play(seat, m.play || [], m.burns || []); break;
       case 'pass': r = g.pass(seat); break;
       case 'declare': r = g.declare(seat); break;
+      case 'redoRequest': r = g.requestRedo(seat); break;
+      case 'redoVote': r = g.voteRedo(seat, m.approve === true); break;
+      case 'autoPass': r = g.setAutoPass(seat, m.on === true); break;
       default: return err('Unknown action.');
     }
     if (!r.ok) return err(r.error);
+    g.runAutoPass();
     broadcast(room);
   });
   ws.on('close', () => {
     const room = ws.room; if (!room) return;
     room.sockets.delete(ws);
     const p = room.game.players.find(x => x.token === ws.token);
-    if (p && ![...room.sockets].some(s => s.token === p.token)) { p.connected = false; broadcast(room); }
+    if (p && ![...room.sockets].some(s => s.token === p.token)) { p.connected = false; room.game.autoApproveOffline(); broadcast(room); }
   });
 });
 setInterval(() => { for (const ws of wss.clients) { if (!ws.isAlive) ws.terminate(); else { ws.isAlive = false; ws.ping(); } } }, 25000);

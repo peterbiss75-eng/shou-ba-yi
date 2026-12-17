@@ -13,6 +13,35 @@ class Game {
     this.log = [];
     this.history = []; // per-hand score deltas
     this.rng = opts.rng || Math.random;
+    this.autoPassed = [];
+    this.autoPassHold = -1;
+  }
+  autoPassOn(i) { const p = this.players[i]; return !!p && !p.isBot && p.autoPass !== false; }
+  setAutoPass(seat, on) {
+    const p = this.players[seat];
+    if (!p || p.isBot) return { ok: false, error: 'No seat.' };
+    p.autoPass = !!on;
+    if (on && this.autoPassHold === seat && seat === this.turn) this.autoPassHold = -1;
+    this.runAutoPass();
+    return { ok: true };
+  }
+  hasLegalFollow(seat) {
+    const ctx = this.ctxFor(seat);
+    if (E.legalPlays(this.hands[seat], ctx).length) return true;
+    // If they hold one undeclared card, they could declare and then play it.
+    if (this.hands[seat].length === 1 && !this.declared[seat] && E.legalPlays(this.hands[seat], Object.assign({}, ctx, { declared: true })).length) return true;
+    return false;
+  }
+  // Auto-pass chain: while the current player is following, has auto-pass on and no legal play, pass for them.
+  runAutoPass() {
+    for (let k = 0; k < 4 * this.n() + 4; k++) {
+      if (this.phase !== 'playing' || this.redoPending()) return;
+      const s = this.turn;
+      if (s < 0 || !this.trick || !this.trick.top) return;
+      if (this.autoPassHold === s) return;
+      if (!this.autoPassOn(s) || this.hasLegalFollow(s)) return;
+      this.pass(s, true);
+    }
   }
 
   addLog(msg) { this.log.push({ t: Date.now(), msg }); if (this.log.length > 200) this.log.shift(); }
@@ -26,6 +55,7 @@ class Game {
     this.history = [];
     this.handNo = 0;
     this.dealer = Math.floor(this.rng() * this.n());
+    this.players.forEach(p => { if (!p.isBot) p.autoPass = true; });
     this.startHand();
   }
 
@@ -41,6 +71,9 @@ class Game {
     this.passed = new Array(n).fill(false);
     this.trick = null;
     this.lastResult = null;
+    this.lastPass = null;
+    this.autoPassed = new Array(n).fill(false);
+    this.autoPassHold = -1;
     this.firstLead = true;
     this.phase = 'playing';
     let leader;
@@ -85,11 +118,14 @@ class Game {
 
   play(seat, playIds, burnIds) {
     if (this.phase !== 'playing') return { ok: false, error: 'No hand in progress.' };
+    if (this.redoPending()) return { ok: false, error: 'Waiting on redo vote.' };
     if (seat !== this.turn) return { ok: false, error: "It's not your turn." };
     const ctx = this.ctxFor(seat);
     const v = E.validatePlay(this.hands[seat], playIds, burnIds, ctx);
     if (!v.ok) return v;
     const used = new Set(playIds.concat(burnIds || []));
+    this.lastPass = null;
+    if (this.autoPassHold === seat) this.autoPassHold = -1;
     this.hands[seat] = this.hands[seat].filter(c => !used.has(c.id));
     this.playedAny[seat] = true;
     const isBomb = !ctx.isLead && v.combo.type === 'quad' && ctx.topCombo.type !== 'quad';
@@ -108,14 +144,90 @@ class Game {
     return { ok: true };
   }
 
-  pass(seat) {
+  pass(seat, auto = false) {
     if (this.phase !== 'playing') return { ok: false, error: 'No hand in progress.' };
+    if (this.redoPending()) return { ok: false, error: 'Waiting on redo vote.' };
     if (seat !== this.turn) return { ok: false, error: "It's not your turn." };
     if (!this.trick.top) return { ok: false, error: "You have the lead, so you can't pass." };
+    const snapshot = this.snapshot();
     this.passed[seat] = true;
-    this.addLog(`${this.name(seat)}: boo yong.`);
+    this.addLog(auto ? `${this.name(seat)} auto-passed.` : `${this.name(seat)}: boo yong.`);
+    this.autoPassed[seat] = !!auto;
+    if (this.autoPassHold === seat) this.autoPassHold = -1;
+    this.actionSeq = (this.actionSeq || 0) + 1;
+    this.lastPass = { seat, actionId: this.actionSeq, snapshot, redoRequested: false, redoDenied: false };
     this.advance(seat);
     return { ok: true };
+  }
+
+  snapshot() {
+    const o = {};
+    for (const k of Game.SNAP_KEYS) o[k] = this[k] === undefined ? undefined : JSON.parse(JSON.stringify(this[k]));
+    return o;
+  }
+
+  redoPending() { return !!(this.lastPass && this.lastPass.request); }
+
+  // Only the player who made the most recent pass may ask to redo it, once.
+  requestRedo(seat) {
+    const lp = this.lastPass;
+    if (this.phase !== 'playing') return { ok: false, error: 'No hand in progress.' };
+    if (!lp) return { ok: false, error: 'There is no recent pass to redo.' };
+    if (seat !== lp.seat) return { ok: false, error: 'Only the player who passed can request a redo.' };
+    if (lp.request) return { ok: false, error: 'A redo request is already pending.' };
+    if (lp.redoRequested) return { ok: false, error: lp.redoDenied ? 'That redo request was denied and cannot be asked again.' : 'Redo was already requested for that pass.' };
+    lp.redoRequested = true;
+    lp.request = { votes: {}, auto: [] };
+    for (let i = 0; i < this.n(); i++) {
+      if (i === seat) continue;
+      const p = this.players[i];
+      if (p.isBot || p.autopilot) { lp.request.votes[i] = true; lp.request.auto.push(i); }
+    }
+    this.addLog(`${this.name(seat)} requests a redo of their pass.`);
+    lp.request.auto.forEach(i => this.addLog(`${this.name(i)} (bot) approves the redo.`));
+    return this.settleRedo();
+  }
+
+  voteRedo(seat, approve) {
+    const lp = this.lastPass;
+    if (!lp || !lp.request) return { ok: false, error: 'No redo request is pending.' };
+    if (seat === lp.seat) return { ok: false, error: 'You cannot vote on your own redo request.' };
+    if (seat < 0 || seat >= this.n()) return { ok: false, error: 'Spectators cannot vote.' };
+    if (seat in lp.request.votes) return { ok: false, error: 'You already voted.' };
+    lp.request.votes[seat] = !!approve;
+    if (!approve) {
+      const who = this.name(lp.seat);
+      lp.request = null; lp.redoDenied = true;
+      this.addLog(`${this.name(seat)} denied ${who}'s redo request.`);
+      return { ok: true, denied: true };
+    }
+    this.addLog(`${this.name(seat)} approves the redo.`);
+    return this.settleRedo();
+  }
+
+  settleRedo() {
+    const lp = this.lastPass;
+    const others = [...Array(this.n()).keys()].filter(i => i !== lp.seat);
+    if (!others.every(i => lp.request.votes[i] === true)) return { ok: true, pending: true };
+    const who = this.name(lp.seat);
+    for (const k of Game.SNAP_KEYS) this[k] = lp.snapshot[k] === undefined ? undefined : JSON.parse(JSON.stringify(lp.snapshot[k]));
+    this.lastPass = null;
+    this.autoPassHold = this.turn; // don't immediately auto-pass the restored turn again
+    this.addLog(`${who}'s pass was undone.`);
+    return { ok: true, restored: true };
+  }
+
+  // If a voter drops offline mid-vote, count them as approving so the table isn't stuck.
+  autoApproveOffline() {
+    const lp = this.lastPass;
+    if (!lp || !lp.request) return false;
+    let changed = false;
+    for (let i = 0; i < this.n(); i++) {
+      if (i === lp.seat || i in lp.request.votes) continue;
+      if (this.players[i].connected === false) { lp.request.votes[i] = true; this.addLog(`${this.name(i)} is offline; counted as approving the redo.`); changed = true; }
+    }
+    if (changed) this.settleRedo();
+    return changed;
   }
 
   declare(seat) {
@@ -136,6 +248,7 @@ class Game {
       if (s === topSeat) {
         this.addLog(`${this.name(s)} wins the trick and leads.`);
         this.newLead(s);
+        this.autoPassed.fill(false);
         return;
       }
       if (!this.passed[s]) { this.turn = s; return; }
@@ -164,12 +277,27 @@ class Game {
     if (this.phase === 'lobby') return base;
     return Object.assign(base, {
       dealer: this.dealer, turn: this.turn,
-      counts: this.hands.map(h => h.length), declared: this.declared, passed: this.passed, playedAny: this.playedAny,
+      counts: this.hands.map(h => h.length), declared: this.declared, passed: this.passed, playedAny: this.playedAny, autoPassed: this.autoPassed,
+      autoPass: seat >= 0 && this.players[seat] ? this.players[seat].autoPass !== false : undefined,
       trick: this.trick && { leader: this.trick.leader, ledQuad: this.trick.ledQuad, plays: this.trick.plays.slice(-6), top: this.trick.top },
       hand: seat >= 0 && this.hands[seat] ? this.hands[seat] : [],
       ctx: seat >= 0 && this.phase === 'playing' && seat === this.turn ? this.ctxFor(seat) : null,
       lastResult: this.lastResult,
+      redo: this.redoView(seat),
     });
+  }
+
+  redoView(seat) {
+    const lp = this.lastPass;
+    if (!lp || this.phase !== 'playing') return null;
+    const req = lp.request;
+    return {
+      seat: lp.seat, actionId: lp.actionId, denied: !!lp.redoDenied,
+      canRequest: seat === lp.seat && !lp.redoRequested,
+      pending: !!req,
+      votes: req ? Object.assign({}, req.votes) : null,
+      canVote: !!req && seat >= 0 && seat !== lp.seat && !(seat in req.votes),
+    };
   }
 
   toJSON() {
@@ -177,5 +305,7 @@ class Game {
   }
   static fromJSON(o) { const g = new Game(); Object.assign(g, o); g.rng = Math.random; return g; }
 }
+
+Game.SNAP_KEYS = ['hands', 'declared', 'playedAny', 'passed', 'trick', 'turn', 'firstLead', 'leadOverride', 'phase', 'log', 'autoPassed'];
 
 module.exports = { Game };
