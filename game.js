@@ -16,32 +16,46 @@ class Game {
     this.autoPassed = [];
     this.autoPassHold = -1;
   }
-  autoPassOn(i) { const p = this.players[i]; return !!p && !p.isBot && p.autoPass !== false; }
-  setAutoPass(seat, on) {
-    const p = this.players[seat];
-    if (!p || p.isBot) return { ok: false, error: 'No seat.' };
-    p.autoPass = !!on;
-    if (on && this.autoPassHold === seat && seat === this.turn) this.autoPassHold = -1;
-    this.runAutoPass();
-    return { ok: true };
-  }
-  hasLegalFollow(seat) {
-    const ctx = this.ctxFor(seat);
-    if (E.legalPlays(this.hands[seat], ctx).length) return true;
-    // If they hold one undeclared card, they could declare and then play it.
-    if (this.hands[seat].length === 1 && !this.declared[seat] && E.legalPlays(this.hands[seat], Object.assign({}, ctx, { declared: true })).length) return true;
+  autoPassEligible(i) { const p = this.players[i]; return !!p && !p.isBot && !p.autopilot; }
+
+  // Can a play of `need` cards be made from a hand of H without illegally emptying it?
+  feasibleByCount(need, H, seat) {
+    if (H > need) return true;
+    if (need === 1 && H === 1) return true; // last single card: may declare (if needed) and go out
     return false;
   }
-  // Auto-pass chain: while the current player is following, has auto-pass on and no legal play, pass for them.
+
+  // Auto-pass only when following is impossible by card count (ranks ignored).
+  mustAutoPass(seat) {
+    if (this.phase !== 'playing' || !this.trick || !this.trick.top) return false;
+    if (!this.autoPassEligible(seat)) return false;
+    const top = this.trick.top.combo;
+    const H = this.hands[seat].length;
+    const ctx = this.ctxFor(seat);
+    const minBurn = combo => Math.min(...E.burnOptions(combo, ctx));
+    const matchNeed = top.size + minBurn(top);
+    const quad = { type: 'quad', len: 1, size: 4 };
+    const bombNeed = 4 + (top.type === 'quad' ? minBurn(quad) : 0);
+    return !this.feasibleByCount(matchNeed, H, seat) && !this.feasibleByCount(bombNeed, H, seat);
+  }
+
+  // True if the current turn should be auto-passed (and isn't held after a redo).
+  autoPassCandidate() {
+    if (this.phase !== 'playing' || this.redoPending()) return false;
+    const s = this.turn;
+    if (s < 0 || this.autoPassHold === s) return false;
+    return this.mustAutoPass(s);
+  }
+
+  // Execute one pending auto-pass. Returns true if a pass happened. Server calls this after a delay.
+  doAutoPass() {
+    if (!this.autoPassCandidate()) return false;
+    return this.pass(this.turn, true).ok;
+  }
+
+  // Immediate version (tests / simulations): chain auto-passes with no delay.
   runAutoPass() {
-    for (let k = 0; k < 4 * this.n() + 4; k++) {
-      if (this.phase !== 'playing' || this.redoPending()) return;
-      const s = this.turn;
-      if (s < 0 || !this.trick || !this.trick.top) return;
-      if (this.autoPassHold === s) return;
-      if (!this.autoPassOn(s) || this.hasLegalFollow(s)) return;
-      this.pass(s, true);
-    }
+    for (let k = 0; k < 4 * this.n() + 4; k++) if (!this.doAutoPass()) return;
   }
 
   addLog(msg) { this.log.push({ t: Date.now(), msg }); if (this.log.length > 200) this.log.shift(); }
@@ -55,7 +69,6 @@ class Game {
     this.history = [];
     this.handNo = 0;
     this.dealer = Math.floor(this.rng() * this.n());
-    this.players.forEach(p => { if (!p.isBot) p.autoPass = true; });
     this.startHand();
   }
 
@@ -278,7 +291,6 @@ class Game {
     return Object.assign(base, {
       dealer: this.dealer, turn: this.turn,
       counts: this.hands.map(h => h.length), declared: this.declared, passed: this.passed, playedAny: this.playedAny, autoPassed: this.autoPassed,
-      autoPass: seat >= 0 && this.players[seat] ? this.players[seat].autoPass !== false : undefined,
       trick: this.trick && { leader: this.trick.leader, ledQuad: this.trick.ledQuad, plays: this.trick.plays.slice(-6), top: this.trick.top },
       hand: seat >= 0 && this.hands[seat] ? this.hands[seat] : [],
       ctx: seat >= 0 && this.phase === 'playing' && seat === this.turn ? this.ctxFor(seat) : null,

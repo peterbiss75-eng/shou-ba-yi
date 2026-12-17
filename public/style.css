@@ -70,9 +70,6 @@ table.sc th:first-child, table.sc td:first-child { text-align:left; }
 .redo .row { width:100%; }
 .redo button { padding:10px 14px; }
 .badge.auto { background:#1f6f8b; }
-.aptoggle { display:flex; align-items:center; gap:6px; padding:0 8px; font-size:14px; font-weight:600; white-space:nowrap; cursor:pointer; }
-.aptoggle input { width:20px; height:20px; }
-.actions { flex-wrap:wrap; }
 #toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:#9b2c25; color:#fff; padding:10px 16px; border-radius:10px; font-weight:600; display:none; z-index:10; max-width:90vw; text-align:center; }
 details summary { cursor:pointer; color:var(--gold); font-weight:700; padding:6px 0; }
 .rules p { margin:6px 0; font-size:14px; }

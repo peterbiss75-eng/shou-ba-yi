@@ -166,8 +166,7 @@
       actions = `${canDeclare ? '<button class="danger" id="declare">Shou Ba Yi!</button>' : ''}
         <button class="ghost" id="clear" ${sel.size ? '' : 'disabled'}>Clear</button>
         <button id="pass" ${myTurn && S.ctx && !S.ctx.isLead && !(rd && rd.pending) ? '' : 'disabled'}>Pass</button>
-        <button class="primary" id="play" ${myTurn && h.ok && !(rd && rd.pending) ? '' : 'disabled'}>Play</button>
-        <label class="aptoggle" title="Automatically pass when you have no legal play"><input type="checkbox" id="apToggle" ${S.autoPass !== false ? 'checked' : ''}> Auto-pass</label>`;
+        <button class="primary" id="play" ${myTurn && h.ok && !(rd && rd.pending) ? '' : 'disabled'}>Play</button>`;
     }
     let redoBox = '';
     if (rd && S.phase === 'playing' && me >= 0) {
@@ -246,7 +245,6 @@
     on('pass', () => { sel.clear(); send({ t: 'pass' }); });
     on('declare', () => send({ t: 'declare' }));
     on('redoReq', () => send({ t: 'redoRequest' }));
-    const ap = document.getElementById('apToggle'); if (ap) ap.onchange = () => send({ t: 'autoPass', on: ap.checked });
     on('redoYes', () => send({ t: 'redoVote', approve: true }));
     on('redoNo', () => send({ t: 'redoVote', approve: false }));
     on('play', () => {

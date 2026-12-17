@@ -71,6 +71,21 @@ function broadcast(room) {
   scheduleBots(room);
 }
 
+const AUTO_PASS_DELAY = process.env.AUTO_PASS_DELAY ? +process.env.AUTO_PASS_DELAY : 1200;
+// Schedule one delayed auto-pass if the current player can't possibly follow. Re-checked when it fires.
+function scheduleAutoPass(room) {
+  const g = room.game;
+  clearTimeout(room.autoTimer);
+  room.autoTimer = null;
+  if (!g.autoPassCandidate || !g.autoPassCandidate()) return;
+  const seat = g.turn, handNo = g.handNo, trick = g.trick;
+  room.autoTimer = setTimeout(() => {
+    room.autoTimer = null;
+    if (g.turn !== seat || g.handNo !== handNo || g.trick !== trick) return; // state moved on
+    if (g.doAutoPass()) { scheduleAutoPass(room); broadcast(room); }
+  }, AUTO_PASS_DELAY);
+}
+
 function scheduleBots(room) {
   const g = room.game;
   clearTimeout(room.botTimer);
@@ -82,7 +97,7 @@ function scheduleBots(room) {
     try {
       const seat = g.turn; const m = Bot.chooseMove(g, seat);
       if (m) { const r = Bot.applyMove(g, seat, m); if (!r.ok) console.error('bot move rejected', r.error); }
-      g.runAutoPass();
+      scheduleAutoPass(room);
     } catch (e) { console.error(e); }
     broadcast(room);
   }, process.env.BOT_DELAY ? +process.env.BOT_DELAY : 1100);
@@ -175,11 +190,10 @@ wss.on('connection', ws => {
       case 'declare': r = g.declare(seat); break;
       case 'redoRequest': r = g.requestRedo(seat); break;
       case 'redoVote': r = g.voteRedo(seat, m.approve === true); break;
-      case 'autoPass': r = g.setAutoPass(seat, m.on === true); break;
       default: return err('Unknown action.');
     }
     if (!r.ok) return err(r.error);
-    g.runAutoPass();
+    scheduleAutoPass(room);
     broadcast(room);
   });
   ws.on('close', () => {
