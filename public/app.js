@@ -7,6 +7,7 @@
   let burnMode = null;            // {opts:[..], play:[ids]}
   let burnSel = new Set();
   let showScores = false;
+  let showLog = false;
   const pathCode = (location.pathname.match(/^\/r\/([A-Za-z]{4})/) || [])[1];
   const stored = k => localStorage.getItem('sby_' + k);
   const store = (k, v) => localStorage.setItem('sby_' + k, v);
@@ -169,7 +170,7 @@
     const handCls = c => burnMode ? (burnMode.play.includes(c.id) ? 'locked' : burnSel.has(c.id) ? 'bsel' : '') : (sel.has(c.id) ? 'sel' : '');
     $app.innerHTML = `<div class="wrap">
       <div class="topbar"><span>Room <b style="color:var(--gold)">${code}</b> · Hand ${S.handNo} · ${S.decks} decks</span>
-        <span>${S.settings.noScore ? '' : '<button class="small ghost" id="sc">Scores</button>'} ${isHost ? '<button class="small ghost" id="menu">Host</button>' : ''}</span></div>
+        <span>${S.settings.noScore ? '' : '<button class="small ghost" id="sc">Scores</button>'} <button class="small ghost" id="lg">Log</button> ${isHost ? '<button class="small ghost" id="menu">Host</button>' : ''}</span></div>
       <div class="seats">${seats}</div>
       <div class="table"><div class="status ${myTurn ? 'mine' : ''}">${status}</div>${plays}</div>
       ${me >= 0 ? `<div class="hand" id="hand">${S.hand.map(c => cardHTML(c, handCls(c))).join('')}</div>
@@ -177,7 +178,7 @@
       <div class="actions">${actions}</div>` : '<div class="status">Watching</div>'}
       <details class="card-panel"><summary>Game log</summary><div class="log">${S.log.slice().reverse().map(l => `<div>${esc(l.msg)}</div>`).join('')}</div></details>
       ${rulesHTML()}</div>
-      ${showScores && !S.settings.noScore ? scoresOverlay() : ''}${S.phase === 'handOver' ? handOverOverlay() : ''}`;
+      ${showScores && !S.settings.noScore ? scoresOverlay() : ''}${S.phase === 'handOver' ? handOverOverlay() : ''}${showLog ? logOverlay() : ''}`;
     bindGame();
   }
 
@@ -202,10 +203,18 @@
     }).join('');
     return `<div class="overlay"><div class="card-panel"><h2>Hand ${S.handNo} over</h2><ul class="plist">${rows}</ul>
       ${S.settings.noScore ? '' : `<h2>Running totals</h2>${scoreTable()}`}
-      <div class="row" style="margin-top:12px">${S.you >= 0 ? '<button class="primary" id="next">Deal next hand</button>' : ''}${isHost ? `<button class="ghost" id="newgame">${S.settings.noScore ? 'New game' : 'New game (reset scores)'}</button>` : ''}</div></div></div>`;
+      <div class="row" style="margin-top:12px">${S.you >= 0 ? '<button class="primary" id="next">Deal next hand</button>' : ''}<button class="ghost" id="holog">Game log</button>${isHost ? `<button class="ghost" id="newgame">${S.settings.noScore ? 'New game' : 'New game (reset scores)'}</button>` : ''}</div></div></div>`;
+  }
+
+  function logOverlay() {
+    return `<div class="overlay logtop" id="logov"><div class="card-panel"><div class="loghead"><h2 style="margin:0">Game log</h2><button class="small" id="closeLog">Close</button></div>
+      <div class="log big">${S.log.slice().reverse().map(l => `<div>${esc(l.msg)}</div>`).join('')}</div>
+      <button id="closeLog2" class="primary" style="width:100%;margin-top:10px">${S.phase === 'handOver' ? 'Back to summary' : 'Close'}</button></div></div>`;
   }
 
   function bindGame() {
+    const logBtn = document.getElementById('holog'); if (logBtn) logBtn.onclick = () => { showLog = true; render(); };
+    ['closeLog', 'closeLog2'].forEach(id => { const el = document.getElementById(id); if (el) el.onclick = () => { showLog = false; render(); }; });
     const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = f; };
     const hand = document.getElementById('hand');
     if (hand) hand.onclick = e => {
@@ -236,6 +245,7 @@
     on('confirm', () => { send({ t: 'play', play: burnMode.play, burns: [...burnSel] }); burnMode = null; burnSel.clear(); sel.clear(); });
     on('sc', () => { showScores = true; render(); });
     on('closeSc', () => { showScores = false; render(); });
+    on('lg', () => { showLog = true; render(); });
     on('next', () => send({ t: 'next' }));
     on('newgame', () => { if (confirm('Reset all scores and go back to the lobby?')) send({ t: 'newGame' }); });
     on('menu', () => {
