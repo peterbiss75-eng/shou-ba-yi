@@ -174,7 +174,11 @@ function chooseMove(game, seat) {
     if (ctx.isLead) {
       sc -= P.lowLeadW * m.combo.top;
       // blocking a one-card opponent: don't lead singles if avoidable
-      if (T.oneCard && m.combo.type === 'single' && H > 1) sc -= P.blockBonus;
+      if (T.oneCard && m.combo.type === 'single' && H > 1) {
+        sc -= P.blockBonus;
+        // forced to lead a single: lead the highest one so the 1-card player can't beat it
+        sc += 0.6 * m.combo.top;
+      }
       if (T.nextCount === 1 && m.combo.type === 'single') sc -= 4;
       if (isQuad) sc -= rest.length > 2 ? P.bombKeep : 0;
     } else {
@@ -192,7 +196,13 @@ function chooseMove(game, seat) {
         sc += b;
       }
       // blocking declared players on singles: play high
-      if (T.oneCard && ctx.topCombo.type === 'single') sc += 0.9 * m.combo.top;
+      if (T.oneCard && ctx.topCombo.type === 'single' && m.combo.type === 'single') {
+        // Block the 1-card player: play the highest single we can, even if it means
+        // breaking a pair/triple of 2s or aces (holding that pair is worthless if they go out).
+        sc += 3.0 * m.combo.top;
+        sc += P.breakPen * brokenCombos(hand, ids); // waive the combo-break penalty
+        sc += P.turnW * Math.max(0, tAfter - (turnsOf(hand) - 1)); // waive the "didn't reduce turns" cost
+      }
       // next opponent low: contest with higher cards
       else if (T.minOpp <= 3 && ctx.topCombo.type === 'single') sc += 0.25 * m.combo.top;
     }

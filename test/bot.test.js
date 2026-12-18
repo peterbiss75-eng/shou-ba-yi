@@ -115,3 +115,70 @@ test('legality and no stalls across many bot games incl. auto-declare off', () =
     }
   }
 });
+
+// ---- Shou Ba Yi blocking: break high pairs ----
+function followSetup(topRank, mine, opts = {}) {
+  const g = new Game({ settings: { firstLead: 'dealerLeft' } });
+  ['A', 'B', 'C', 'D'].slice(0, opts.four ? 4 : 3).forEach(n => g.players.push({ name: n }));
+  g.scores = new Array(g.players.length).fill(0); g.dealer = g.players.length - 2; // leader = seat 0
+  const filler = ['3H 4D 6D 7S 8S 9S TS JS', '3C JC QC KC 4C 7C 8C 9C', '3D 4H 6H 7D 8D 9D TD JD'];
+  const hands = [H(topRank + 'S ' + filler[0]), H(mine), H(filler[1])];
+  if (opts.four) hands.push(H(filler[2]));
+  g.startHand(hands);
+  if (g.turn !== 0) throw new Error('leader ' + g.turn);
+  const r = g.play(0, [g.hands[0].find(c => c.rank === topRank).id], []);
+  if (!r.ok) throw new Error(r.error);
+  // an opponent (last seat) is down to 1 card and declared
+  const o = g.players.length - 1;
+  g.hands[o] = [g.hands[o][0]]; g.declared[o] = true;
+  g._all = g.hands.flat();
+  return g;
+}
+const played = (g, seat, m) => m.play.map(id => g.hands[seat].find(c => c.id === id).rank);
+
+test('SBY block: breaks a pair of 2s to play a 2 on a K', () => {
+  const g = followSetup('K', '2S 2H 5C 6C 9D');
+  assert.strictEqual(g.turn, 1);
+  const m = Bot.chooseMove(g, 1);
+  assert.strictEqual(m.t, 'play');
+  assert.deepStrictEqual(played(g, 1, m), ['2']);
+  assert.ok(Bot.applyMove(g, 1, m).ok);
+});
+
+test('SBY block: breaks a pair of aces to play an ace on a Q', () => {
+  const g = followSetup('Q', 'AS AH 5C 6C 9D');
+  const m = Bot.chooseMove(g, 1);
+  assert.strictEqual(m.t, 'play');
+  assert.deepStrictEqual(played(g, 1, m), ['A']);
+});
+
+test('SBY block: picks the highest blocker (2 over ace) even from pairs', () => {
+  const g = followSetup('J', '2S 2H AS AH 5C');
+  const m = Bot.chooseMove(g, 1);
+  assert.deepStrictEqual(played(g, 1, m), ['2']);
+});
+
+test('no SBY threat: keeps the pair of 2s and plays the low single instead', () => {
+  const g = followSetup('K', '2S 2H 5C 6C AD');
+  g.hands[2] = H('3C JC QC KC 4C 7C'); g.declared[2] = false;
+  const m = Bot.chooseMove(g, 1);
+  if (m.t === 'play') assert.notDeepStrictEqual(played(g, 1, m), ['2']);
+});
+
+test('SBY lead: leads a combo when possible; if forced to lead a single, leads the highest', () => {
+  const mk = mine => {
+    const g = new Game({ settings: { firstLead: 'dealerLeft' } });
+    ['A', 'B', 'C'].forEach(n => g.players.push({ name: n }));
+    g.scores = [0, 0, 0]; g.dealer = g.players.length - 1;
+    g.startHand([H('3H 4D 6D 7S 8S 9S TS JS QS'), H(mine), H('3C JC QC KC 4C 7C 8C 9C')]);
+    if (g.turn !== 1) throw new Error('leader ' + g.turn);
+    g.hands[2] = [g.hands[2][0]]; g.declared[2] = true;
+    return g;
+  };
+  let g = mk('8S 8H 5C 6C KD');
+  let m = Bot.chooseMove(g, 1);
+  assert.ok(m.play.length >= 2, 'should lead a combo');
+  g = mk('5C 6C 9D KS');
+  m = Bot.chooseMove(g, 1);
+  assert.deepStrictEqual(played(g, 1, m), ['K']);
+});
