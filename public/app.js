@@ -143,12 +143,13 @@
     const turnName = S.turn >= 0 ? S.players[S.turn].name : '';
     const seats = S.players.map((p, i) => `<div class="seat ${i === S.turn ? 'turn' : ''} ${i === me ? 'me' : ''}">
         <div class="nm">${esc(p.name)}${i === me ? ' (you)' : ''}${p.isBot ? ' 🤖' : ''}</div>
-        <div class="meta"><span>🂠 ${S.counts[i]}</span>${S.settings.noScore ? '' : `<span class="score ${scoreCls(S.scores[i])}">${fmt(S.scores[i])}</span>`}
+        <div class="seatrow"><div class="cnt ${S.counts[i] <= 1 ? 'low' : ''}" title="${S.counts[i]} card${S.counts[i] === 1 ? '' : 's'}" aria-label="${S.counts[i]} cards"><span class="cnticon">🂠</span><b>${S.counts[i]}</b><span class="cntlbl">card${S.counts[i] === 1 ? '' : 's'}</span></div>
+        <div class="meta">${S.settings.noScore ? '' : `<span class="score ${scoreCls(S.scores[i])}">${fmt(S.scores[i])}</span>`}
           ${S.declared[i] ? '<span class="badge sby">SHOU BA YI</span>' : ''}
           ${S.passed[i] && S.phase === 'playing' ? (S.autoPassed && S.autoPassed[i] ? '<span class="badge auto">auto-passed</span>' : '<span class="badge pass">boo yong</span>') : ''}
           ${i === S.dealer ? '<span class="badge deal">D</span>' : ''}
           ${!p.isBot && !p.connected ? '<span class="badge off">offline</span>' : ''}
-          ${isHost && !p.isBot && i !== me && !p.connected ? `<button class="small ghost" data-ap="${i}">autopilot</button>` : ''}</div></div>`).join('');
+          ${isHost && !p.isBot && i !== me && !p.connected ? `<button class="small ghost" data-ap="${i}">autopilot</button>` : ''}</div></div></div>`).join('');
     const t = S.trick;
     const plays = t && t.plays.length ? t.plays.map((pl, k) => `<div class="play ${k === t.plays.length - 1 ? 'top' : ''}"><div class="who">${esc(S.players[pl.seat].name)}${pl.bomb ? ' 💣' : ''}</div>
         <div class="cards">${pl.cards.map(c => cardHTML(c)).join('')}${pl.burns.map(c => cardHTML(c, 'burn')).join('')}</div></div>`).join('')
