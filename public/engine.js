@@ -185,6 +185,40 @@
     return { ok: true, combo, cards, burns };
   }
 
+  // Interpret a raw card selection (e.g. the UI sending four of a kind together with its 2 burn cards
+  // in one list, with no separate burns). If the selection is not itself a legal combination but is a
+  // legal combination plus exactly the burn cards that play requires/allows, split it into play + burns.
+  // Returns {play, burns, split:true} or null if no (unique) split applies.
+  function splitSelection(hand, ids, ctx) {
+    ids = ids || [];
+    if (new Set(ids).size !== ids.length) return null;
+    const byId = {}; hand.forEach(c => { byId[c.id] = c; });
+    if (!ids.every(id => byId[id])) return null;
+    const cards = ids.map(id => byId[id]);
+    if (classify(cards)) return null; // already a combination on its own
+    const opts = new Map();
+    for (const cand of candidatePlays(cards)) {
+      const combo = classify(cand);
+      if (!combo) continue;
+      const playIds = cand.map(c => c.id);
+      const inPlay = new Set(playIds);
+      const burns = ids.filter(id => !inPlay.has(id));
+      if (!burns.length) continue;
+      const allowed = burnOptions(combo, ctx);
+      if (!allowed.includes(burns.length)) continue;
+      const key = combo.type + '|' + combo.top + '|' + playIds.slice().sort().join(',');
+      if (!opts.has(key)) opts.set(key, { play: playIds, burns, combo });
+    }
+    const list = [...opts.values()];
+    if (!list.length) return null;
+    // Prefer a split that is actually legal; otherwise return the first so the caller can show its error.
+    const legal = list.filter(o => validatePlay(hand, o.play, o.burns, ctx).ok);
+    const pick = legal.length ? legal : list;
+    const kinds = new Set(pick.map(o => o.combo.type + '|' + o.combo.top));
+    if (kinds.size > 1) return null;
+    return { play: pick[0].play, burns: pick[0].burns, split: true };
+  }
+
   // True if every card is a 2 or joker (used for "lead passes left").
   function onlyHigh(hand) { return hand.length > 0 && hand.every(isHigh); }
 
@@ -259,5 +293,5 @@
     return { deltas, detail };
   }
 
-  return { RANKS, VALUE, SUITS, DEFAULT_SETTINGS, cardName, points, isHigh, sortCards, decksFor, buildDeck, shuffle, deal, seqTop, classify, describe, beats, burnOptions, validatePlay, onlyHigh, legalPlays, scoreHand };
+  return { RANKS, VALUE, SUITS, DEFAULT_SETTINGS, cardName, points, isHigh, sortCards, decksFor, buildDeck, shuffle, deal, seqTop, classify, describe, beats, burnOptions, validatePlay, onlyHigh, legalPlays, scoreHand, splitSelection };
 });

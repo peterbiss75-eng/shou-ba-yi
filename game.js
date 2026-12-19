@@ -134,6 +134,12 @@ class Game {
     if (this.redoPending()) return { ok: false, error: 'Waiting on redo vote.' };
     if (seat !== this.turn) return { ok: false, error: "It's not your turn." };
     const ctx = this.ctxFor(seat);
+    playIds = playIds || []; burnIds = burnIds || [];
+    if (!burnIds.length) {
+      // Tolerate a client that sends the combination and its burn cards together in one list.
+      const sp = E.splitSelection(this.hands[seat], playIds, ctx);
+      if (sp) { playIds = sp.play; burnIds = sp.burns; }
+    }
     const v = E.validatePlay(this.hands[seat], playIds, burnIds, ctx);
     if (!v.ok) return v;
     const used = new Set(playIds.concat(burnIds || []));

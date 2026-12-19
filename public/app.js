@@ -129,7 +129,15 @@
       return { text: `Tap ${need} burn card${need > 1 ? 's' : ''} (orange), then Confirm. ${burnSel.size}/${need} chosen.`, ok: burnSel.size === need, warn: true };
     }
     if (!sel.size) return { text: S.ctx.isLead ? 'You lead: tap cards, then Play.' : `Beat the ${SBY.describe(S.trick.top.combo)} or pass.`, ok: false };
-    const v = SBY.validatePlay(S.hand, [...sel], [], S.ctx);
+    let picked = [...sel];
+    // Allow selecting a combination together with its burn cards (e.g. four of a kind + 2 burners).
+    const sp = SBY.splitSelection(S.hand, picked, S.ctx);
+    if (sp) {
+      const v2 = SBY.validatePlay(S.hand, sp.play, sp.burns, S.ctx);
+      if (v2.ok) return { text: `${SBY.describe(v2.combo)} + ${sp.burns.length} burn card${sp.burns.length > 1 ? 's' : ''}`, ok: true, split: sp };
+      return { text: v2.error, ok: false, warn: true };
+    }
+    const v = SBY.validatePlay(S.hand, picked, [], S.ctx);
     if (v.ok) return { text: `${SBY.describe(v.combo)}${v.combo.type === 'quad' && !S.ctx.isLead && S.trick.top.combo.type !== 'quad' ? ' — BOMB!' : ''}`, ok: true };
     if (v.needBurns) return { text: `${SBY.describe(SBY.classify(selCards()))}: needs ${v.needBurns.filter(x => x > 0)[0]} burn card(s) next.`, ok: true, needBurns: v.needBurns };
     const optional = SBY.classify(selCards());
@@ -250,6 +258,7 @@
     on('redoNo', () => send({ t: 'redoVote', approve: false }));
     on('play', () => {
       const h = currentHint();
+      if (h.split) { send({ t: 'play', play: h.split.play, burns: h.split.burns }); sel.clear(); return; }
       if (h.needBurns) { burnMode = { opts: h.needBurns, play: [...sel] }; burnSel.clear(); return render(); }
       // Optional burns (higher quad on a quad lead): ask
       const v = SBY.validatePlay(S.hand, [...sel], [], S.ctx);
