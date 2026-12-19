@@ -12,10 +12,11 @@
   const stored = k => localStorage.getItem('sby_' + k);
   const store = (k, v) => localStorage.setItem('sby_' + k, v);
 
-  function toast(msg) {
+  function toast(msg, ms = 3200) {
     const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block';
-    clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, 3200);
+    clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, ms);
   }
+  const handKey = st => (st && st.hand ? st.hand.map(c => c.id).slice().sort().join(',') + '#' + st.handNo : '');
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -29,17 +30,29 @@
       if (m.t === 'joined') { code = m.code; store('tok_' + m.code, m.token); if (location.pathname !== '/r/' + m.code) history.replaceState(null, '', '/r/' + m.code); }
       else if (m.t === 'state') {
         const prevTurn = S && S.turn, prevHand = S && S.handNo;
+        const prevKey = S ? handKey(S) : null;
         S = m.state; isHost = m.isHost; code = m.code;
-        if (prevHand !== S.handNo || S.turn !== S.you) { burnMode = null; burnSel.clear(); }
+        // Only leave the burn picker / clear the selection once our cards actually changed (play accepted)
+        // or a new hand began. Other players' updates while we are choosing burns leave the picker alone.
+        if (prevHand !== S.handNo || (prevKey !== null && prevKey !== handKey(S))) { burnMode = null; burnSel.clear(); sel.clear(); }
+        else if (prevTurn !== S.turn && S.turn !== S.you) { burnMode = null; burnSel.clear(); }
         const ids = new Set((S.hand || []).map(c => c.id));
         sel = new Set([...sel].filter(id => ids.has(id)));
         if (S.turn === S.you && prevTurn !== S.you && navigator.vibrate) navigator.vibrate(60);
         render();
-      } else if (m.t === 'error') { toast(m.error); if (!S) { lastErr = m.error; render(); } }
+      } else if (m.t === 'error') {
+        toast(m.error, 5000);
+        // Stay where we are (e.g. in the burn picker) and redraw so the buttons match the in-memory state.
+        if (S) render(); else { lastErr = m.error; render(); }
+      }
     };
     ws.onclose = () => { setTimeout(connect, 1500); };
   }
-  function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); else toast('Reconnecting…'); }
+  function send(m) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } toast('Reconnecting…', 5000); return false; }
+  // Send a play. Selections are only cleared when the server accepts it and the updated state arrives.
+  function sendPlay(play, burns) {
+    return send({ t: 'play', play, burns: burns || [] });
+  }
 
   function cardHTML(c, cls = '') {
     if (c.rank === 'RJ' || c.rank === 'BJ') return `<div class="c joker ${c.rank === 'RJ' ? 'red' : ''} ${cls}" data-id="${c.id}"><span class="s">★</span>${c.rank === 'RJ' ? 'BIG' : 'SMALL'}<br>JOKER</div>`;
@@ -126,7 +139,13 @@
     if (!myTurn || !S.ctx) return { text: '', ok: false };
     if (burnMode) {
       const need = burnMode.opts.filter(x => x > 0)[0];
-      return { text: `Tap ${need} burn card${need > 1 ? 's' : ''} (orange), then Confirm. ${burnSel.size}/${need} chosen.`, ok: burnSel.size === need, warn: true };
+      if (burnSel.size === need) {
+        // Check the chosen burns against the rules so an illegal choice is explained inline and Confirm stays disabled.
+        const vb = SBY.validatePlay(S.hand, burnMode.play, [...burnSel], S.ctx);
+        if (!vb.ok) return { text: vb.error, ok: false, warn: true };
+        return { text: `${SBY.describe(vb.combo)} + ${need} burn card${need > 1 ? 's' : ''}. Tap Confirm.`, ok: true, warn: true };
+      }
+      return { text: `Tap ${need} burn card${need > 1 ? 's' : ''} (orange), then Confirm. ${burnSel.size}/${need} chosen.`, ok: false, warn: true };
     }
     if (!sel.size) return { text: S.ctx.isLead ? 'You lead: tap cards, then Play.' : `Beat the ${SBY.describe(S.trick.top.combo)} or pass.`, ok: false };
     let picked = [...sel];
@@ -258,7 +277,7 @@
     on('redoNo', () => send({ t: 'redoVote', approve: false }));
     on('play', () => {
       const h = currentHint();
-      if (h.split) { send({ t: 'play', play: h.split.play, burns: h.split.burns }); sel.clear(); return; }
+      if (h.split) { sendPlay(h.split.play, h.split.burns); return; }
       if (h.needBurns) { burnMode = { opts: h.needBurns, play: [...sel] }; burnSel.clear(); return render(); }
       // Optional burns (higher quad on a quad lead): ask
       const v = SBY.validatePlay(S.hand, [...sel], [], S.ctx);
@@ -266,11 +285,15 @@
         const opts = SBY.burnOptions(v.combo, S.ctx);
         if (opts.includes(2) && S.hand.length - sel.size > 2) { burnMode = { opts, play: [...sel] }; burnSel.clear(); return render(); }
       }
-      send({ t: 'play', play: [...sel], burns: [] }); sel.clear();
+      sendPlay([...sel], []);
     });
     on('cancel', () => { burnMode = null; burnSel.clear(); render(); });
-    on('noburn', () => { send({ t: 'play', play: burnMode.play, burns: [] }); burnMode = null; sel.clear(); });
-    on('confirm', () => { send({ t: 'play', play: burnMode.play, burns: [...burnSel] }); burnMode = null; burnSel.clear(); sel.clear(); });
+    on('noburn', () => { if (!burnMode) return render(); sendPlay(burnMode.play, []); });
+    on('confirm', () => {
+      if (!burnMode) return render();               // stale button: redraw instead of throwing
+      if (!currentHint().ok) return render();
+      sendPlay(burnMode.play, [...burnSel]);
+    });
     on('sc', () => { showScores = true; render(); });
     on('closeSc', () => { showScores = false; render(); });
     on('lg', () => { showLog = true; render(); });
